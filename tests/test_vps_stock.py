@@ -314,6 +314,7 @@ class VpsStockParsingTests(unittest.TestCase):
             {
                 "bytevirt-jp-isp-series",
                 "greencloud-tokyo-iij-epycjp-1",
+                "greencloud-tokyo-iij-epycjp-2",
                 "bytevirt-la-cn2-gia-series",
                 "bytevirt-la-329-annual",
                 "bytevirt-jp-324-prepaid",
@@ -367,7 +368,7 @@ class VpsStockParsingTests(unittest.TestCase):
                 "region": "Tokyo, JP",
                 "available": False,
                 "quantity": 0,
-                "price": 25.0,
+                "price": {"1499": 25.0, "1497": 35.0}[key],
                 "currency": "USD",
                 "period": "year",
                 "url": "https://greencloudvps.com/billing/index.php/store/premium-kvm-sale",
@@ -387,7 +388,7 @@ class VpsStockParsingTests(unittest.TestCase):
         self.assertEqual(mapped["greencloud-tokyo-iij-epycjp-1"]["plans"][0]["price"]["period"], "year")
         self.assertEqual(
             {row["id"] for row in monitorability()},
-            {"bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series", "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid", "bytevirt-76-quarter", "bytevirt-84-quarter", yinnet_source.SOURCE_KEY, "wepc-au-2230-tiktok-1", "wepc-sydtk", "zgocloud-tokyo-127", "zgocloud-tokyo-128", "greencloud-tokyo-iij-epycjp-1"},
+            {"bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series", "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid", "bytevirt-76-quarter", "bytevirt-84-quarter", yinnet_source.SOURCE_KEY, "wepc-au-2230-tiktok-1", "wepc-sydtk", "zgocloud-tokyo-127", "zgocloud-tokyo-128", "greencloud-tokyo-iij-epycjp-1", "greencloud-tokyo-iij-epycjp-2"},
         )
         self.assertFalse(any("greencloud-tokyo-iij" in row["id"] for row in monitorability(legacy=True)))
 
@@ -773,7 +774,8 @@ Out of Stock
             '<span>3 Available</span><div>$25.00 USD Annually</div></div>'
         )
         parsed = vps_stock.greencloud_source.parse_listing("".join(cards))
-        self.assertEqual(set(parsed), {"1499"})
+        self.assertEqual(set(parsed), {"1499", "1497"})
+        self.assertEqual(parsed["1497"]["price"], 35.0)
         self.assertEqual(parsed["1499"]["available"], False)
         self.assertEqual(parsed["1499"]["price"], 25.0)
         self.assertEqual(parsed["1499"]["period"], "year")
