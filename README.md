@@ -4,7 +4,7 @@ Standalone, read-only VPS inventory monitoring. The default checks ByteVirt's
 Japan ISP and Los Angeles CN2 GIA product families, ByteVirt PID 329's annual
 offer, the Japan 512 MB ISP prepaid offer (PID 324), ByteVirt Tokyo Premium,
 YINNET Singapore VPS ①, WePC Australia residential VPS, and ZgoCloud Tokyo
-Intel VPS. The executable lives at
+Intel VPS, and GreenCloud Tokyo IIJ EPYCJP-1/2/3. The executable lives at
 `tools/vps_stock.py`; it never logs in, adds a product to a cart, submits an
 order, or changes a server.
 
@@ -49,6 +49,10 @@ has one shared restock alert for its prepaid terms, prioritizing the shortest
 qualifying term: $25 per quarter, $40 per half-year, or $69 per year.
 Tokyo Premium uses quarterly USD totals: $15 for PID 76 (1 GB) and $25 for
 PID 84 (2 GB).
+GreenCloud's Tokyo IIJ EPYCJP plans (product IDs 1499, 1497, and 1501) are
+checked from their exact public product cards. Annual USD prices are validated
+from each card against the existing $80/year ceiling. SoftBank variants are
+excluded. Route optimization is not inferred from the IIJ label.
 Other over-budget and non-monthly offers use
 the persisted `ineligible` state, so they do not degrade a normal run and a
 later return to budget can still produce a restock transition. Malformed
