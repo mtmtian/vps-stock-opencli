@@ -31,9 +31,10 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 if __package__:
-    from . import bytevirt_source, wepc_source, yinnet_source, zgocloud_source
+    from . import bytevirt_source, greencloud_source, wepc_source, yinnet_source, zgocloud_source
 else:
     import bytevirt_source
+    import greencloud_source
     import wepc_source
     import yinnet_source
     import zgocloud_source
@@ -2255,6 +2256,18 @@ def monitorability(
     if not legacy:
         targets = [
             {
+                "id": f"greencloud-tokyo-iij-{key.lower()}",
+                "provider": "GreenCloud",
+                "region": "Tokyo, JP",
+                "priority": "value",
+                "level": "stock",
+                "source": greencloud_source.STORE_URL,
+                "reason": f"product ID {product_id} ({key}), up to USD ${greencloud_source.PRICE_CEILING_USD_YEAR:.0f}/year, Tokyo IIJ",
+            }
+            for product_id, key in greencloud_source.PRODUCTS.items()
+        ]
+        targets.extend([
+            {
                 "id": "bytevirt-jp-isp-series",
                 "provider": "ByteVirt",
                 "region": "Japan",
@@ -2299,7 +2312,7 @@ def monitorability(
                 "source": yinnet_source.LISTING_URL,
                 "reason": "official public listing checks VPS ① monthly price and orderability signals",
             },
-        ]
+        ])
         targets.extend(
             {
                 "id": f"bytevirt-{key}-quarter",
@@ -2754,6 +2767,16 @@ def _external_observation(
         region = zgocloud_source.REGION
         network = "Tokyo China Optimised; route performance unverified"
         expected_period = "quarter"
+    elif source == "greencloud":
+        plan_name = greencloud_source.PRODUCTS[key]
+        ceiling = greencloud_source.PRICE_CEILING_USD_YEAR
+        source_url = greencloud_source.STORE_URL
+        item_id = f"greencloud-tokyo-iij-{plan_name.lower()}"
+        provider_name = "GreenCloud"
+        product_id = key
+        region = "Tokyo, JP"
+        network = "Tokyo IIJ; route optimization unconfirmed"
+        expected_period = "year"
     else:
         plan_name = record.get("name") if isinstance(record.get("name"), str) else yinnet_source.PRODUCT_NAME
         source_url = record.get("url") if isinstance(record.get("url"), str) else yinnet_source.LISTING_URL
@@ -2889,6 +2912,21 @@ def run_target_checks(bytevirt_only: bool = False, timeout: float = 20, run_time
 
     if bytevirt_only:
         return results
+
+    try:
+        greencloud_rows = greencloud_source.collect(timeout=request_timeout())
+        if not isinstance(greencloud_rows, dict):
+            raise ValueError("GreenCloud collector returned an invalid result")
+    except Exception as exc:
+        reason = "GreenCloud source failed (%s)" % type(exc).__name__
+        results.extend(
+            _external_observation("greencloud", key, {}, error=reason)
+            for key in greencloud_source.PRODUCTS
+        )
+    else:
+        for key, row in greencloud_rows.items():
+            if isinstance(row, dict):
+                results.append(_external_observation("greencloud", key, row))
 
     for source, collector, keys in (
         ("yinnet", yinnet_source, (yinnet_source.SOURCE_KEY,)),

@@ -81,6 +81,10 @@ class CurrentOffersTests(unittest.TestCase):
             histories = []
             with (
                 patch.object(bytevirt_source, "collect", return_value=premium),
+                patch.object(vps_stock.greencloud_source, "collect", return_value={
+                    pid: {"available": False, "quantity": 0, "price": price, "period": "year"}
+                    for pid, price in (("1499", 25), ("1497", 35))
+                }),
                 patch.object(vps_stock.yinnet_source, "collect", return_value={}),
                 patch.object(wepc_source, "collect", side_effect=[
                     wepc_source.parse_listing(first + sydney),

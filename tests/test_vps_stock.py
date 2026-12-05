@@ -313,6 +313,8 @@ class VpsStockParsingTests(unittest.TestCase):
             set(rows),
             {
                 "bytevirt-jp-isp-series",
+                "greencloud-tokyo-iij-epycjp-1",
+                "greencloud-tokyo-iij-epycjp-2",
                 "bytevirt-la-cn2-gia-series",
                 "bytevirt-la-329-annual",
                 "bytevirt-jp-324-prepaid",
@@ -358,6 +360,37 @@ class VpsStockParsingTests(unittest.TestCase):
         self.assertEqual(
             mapped["bytevirt-329-year"]["plans"][0]["price"]["period"], "year"
         )
+
+    def test_greencloud_products_are_in_default_checks_and_price_gated(self):
+        rows = {
+            key: {
+                "name": name,
+                "region": "Tokyo, JP",
+                "available": False,
+                "quantity": 0,
+                "price": {"1499": 25.0, "1497": 35.0}[key],
+                "currency": "USD",
+                "period": "year",
+                "url": "https://greencloudvps.com/billing/index.php/store/premium-kvm-sale",
+            }
+            for key, name in vps_stock.greencloud_source.PRODUCTS.items()
+        }
+        with (
+            patch("vps_stock.bytevirt_source.collect", return_value={}),
+            patch("vps_stock.greencloud_source.collect", return_value=rows) as collect,
+        ):
+            mapped = {
+                result["id"]: result
+                for result in vps_stock.run_target_checks(timeout=20)
+            }
+        collect.assert_called_once()
+        self.assertEqual(mapped["greencloud-tokyo-iij-epycjp-1"]["status"], "out_of_stock")
+        self.assertEqual(mapped["greencloud-tokyo-iij-epycjp-1"]["plans"][0]["price"]["period"], "year")
+        self.assertEqual(
+            {row["id"] for row in monitorability()},
+            {"bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series", "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid", "bytevirt-76-quarter", "bytevirt-84-quarter", yinnet_source.SOURCE_KEY, "wepc-au-2230-tiktok-1", "wepc-sydtk", "zgocloud-tokyo-127", "zgocloud-tokyo-128", "greencloud-tokyo-iij-epycjp-1", "greencloud-tokyo-iij-epycjp-2"},
+        )
+        self.assertFalse(any("greencloud-tokyo-iij" in row["id"] for row in monitorability(legacy=True)))
 
     def test_default_cli_uses_targets_and_unknown_preserves_last_good_state(self):
         old_state = {
@@ -499,6 +532,8 @@ class VpsStockParsingTests(unittest.TestCase):
                 "vps_stock.wepc_source.collect", return_value={}
             ), patch(
                 "vps_stock.zgocloud_source.collect", return_value={}
+            ), patch(
+                "vps_stock.greencloud_source.collect", return_value={}
             ), patch("sys.stdout", output):
                 self.assertEqual(
                     main(["--state-file", str(Path(directory) / "state.json"), "--full"]),
@@ -722,6 +757,40 @@ Out of Stock
         self.assertEqual(result["status"], "available")
         self.assertFalse(result["plans"][0]["available"])
         self.assertTrue(result["plans"][1]["available"])
+
+    def test_greencloud_parser_tracks_exact_iij_products_and_annual_usd_price(self):
+        cards = []
+        for product_id, name in (("1499", "EPYCJP-1"), ("1497", "EPYCJP-2"), ("1501", "EPYCJP-3")):
+            price = {"1499": 25.0, "1497": 35.0, "1501": 68.0}[product_id]
+            cards.append(
+                f'<div class="product clearfix" id="product{product_id}">'
+                f'<header><span id="product{product_id}-name">{name}</span>'
+                '<span class="qty">0 Available</span></header>'
+                f'<div>${price:.2f} USD Annually Tokyo, JP IIJ Line Location</div></div>'
+            )
+        cards.append(
+            '<div class="product clearfix" id="product1503">'
+            '<span id="product1503-name">EPYCJP-1 (Softbank)</span>'
+            '<span>3 Available</span><div>$25.00 USD Annually</div></div>'
+        )
+        parsed = vps_stock.greencloud_source.parse_listing("".join(cards))
+        self.assertEqual(set(parsed), {"1499", "1497"})
+        self.assertEqual(parsed["1497"]["price"], 35.0)
+        self.assertEqual(parsed["1499"]["available"], False)
+        self.assertEqual(parsed["1499"]["price"], 25.0)
+        self.assertEqual(parsed["1499"]["period"], "year")
+
+        updated_price_html = cards[0].replace("$25.00", "$24.00")
+        self.assertEqual(vps_stock.greencloud_source.parse_listing(updated_price_html)["1499"]["price"], 24.0)
+
+    def test_greencloud_bytevirt_only_returns_before_greencloud_fetch(self):
+        with (
+            patch("vps_stock.bytevirt_source.collect", return_value={}),
+            patch("vps_stock.greencloud_source.collect") as collect,
+        ):
+            results = vps_stock.run_target_checks(bytevirt_only=True)
+        self.assertEqual(results, [])
+        collect.assert_not_called()
 
     def test_counted_html_reports_cloudflare_as_blocked(self):
         provider = {
