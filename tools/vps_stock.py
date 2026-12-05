@@ -31,10 +31,12 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 if __package__:
-    from . import bytevirt_source, yinnet_source
+    from . import bytevirt_source, wepc_source, yinnet_source, zgocloud_source
 else:
     import bytevirt_source
+    import wepc_source
     import yinnet_source
+    import zgocloud_source
 
 
 def _external_command_env() -> Dict[str, str]:
@@ -308,36 +310,6 @@ PROVIDERS: List[Dict[str, Any]] = [
         "target_period": "year",
         "priority": "cn2",
         "network": "CMIN2 / AS58807 for China Mobile; CUII / AS9929 for China Unicom; no CN2",
-        "focus": True,
-    },
-    {
-        "id": "lightlayer-lax-vp01-a-annual",
-        "provider": "LightLayer",
-        "region": "Los Angeles, US",
-        "kind": "manual",
-        "url": "https://account.lightlayer.net/index.php?/cart/1-core-1g-ram-annual/",
-        "plan_name": "LA-VP01-A",
-        "specs": "1 vCPU / 1GB RAM / 50GB NVMe / 20Mbps / unmetered / 1 native IPv4; no upgrade, no refund",
-        "target_price": 24.99,
-        "target_period": "year",
-        "verified_on": "2026-07-19",
-        "priority": "value",
-        "network": "Premium: CN2 for China Telecom; CMIN2 for China Unicom and China Mobile",
-        "focus": True,
-    },
-    {
-        "id": "lightlayer-lax-vp04-l-a-annual",
-        "provider": "LightLayer",
-        "region": "Los Angeles, US",
-        "kind": "manual",
-        "url": "https://account.lightlayer.net/index.php?/cart/lbannualcloud/",
-        "plan_name": "LA-VP04-L-A",
-        "specs": "1 vCPU / 1GB RAM / 50GB NVMe / 1Gbps / 1TB per month / 1 native IPv4; no upgrade, no refund",
-        "target_price": 49.99,
-        "target_period": "year",
-        "verified_on": "2026-07-19",
-        "priority": "value",
-        "network": "Premium: CN2 for China Telecom; CMIN2 for China Unicom and China Mobile",
         "focus": True,
     },
     {
@@ -1458,52 +1430,6 @@ def check_dedione_html(provider: Dict[str, Any], status_code: int, text: str) ->
     return result
 
 
-def check_manual(provider: Dict[str, Any]) -> Dict[str, Any]:
-    """Report a hand-verified snapshot for a catalog the monitor cannot read.
-
-    LightLayer keeps its whole product catalog behind an account login, so the
-    monitor never fetches it.  It reports the specs and price confirmed by hand
-    and turns ``unknown`` once that snapshot is stale enough to need a re-check.
-    """
-    result = _base_result(provider)
-    verified_on = provider["verified_on"]
-    age_days = (date.today() - date.fromisoformat(verified_on)).days
-    stale_after = int(provider.get("stale_after_days", 30))
-    amount = float(provider["target_price"])
-    period = provider["target_period"]
-    billing_months = {"month": 1, "quarter": 3, "year": 12}[period]
-    monthly_equivalent = round(amount / billing_months, 2)
-    result["plans"] = [
-        {
-            "plan": provider["plan_name"],
-            "specs": provider["specs"],
-            "price": {
-                "amount": amount,
-                "currency": "USD",
-                "period": period,
-                "monthly_equivalent": monthly_equivalent,
-                "price_eligible": amount <= 80 if period == "year" else monthly_equivalent <= 12,
-            },
-            "available": None,
-        }
-    ]
-    result["verified_on"] = verified_on
-    result["age_days"] = age_days
-    if age_days > stale_after:
-        result["status"] = "unknown"
-        result["reason"] = (
-            "hand-verified snapshot is %d days old (limit %d); re-check %s"
-            % (age_days, stale_after, provider["url"])
-        )
-        return result
-    result["status"] = "manual"
-    result["reason"] = (
-        "catalog requires an account login; specs and price hand-verified %d days ago on %s"
-        % (age_days, verified_on)
-    )
-    return result
-
-
 def _html_text(value: str) -> str:
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", value)).split())
 
@@ -1551,7 +1477,11 @@ def check_whmcs_offer_html(provider: Dict[str, Any], status_code: int, text: str
         button_attrs = button_match.group(1).lower()
         button_text = _html_text(button_match.group(2)).lower()
         available = "disabled" not in button_attrs and "out of stock" not in button_text
-        currency = {"$": "USD", "€": "EUR", "£": "GBP"}.get(option_match.group(1), option_match.group(3) or "USD")
+        symbol = option_match.group(1)
+        symbol_currency = {"$": "USD", "€": "EUR", "£": "GBP"}[symbol]
+        currency = (option_match.group(3) or symbol_currency).upper()
+        if symbol != "$" and currency != symbol_currency:
+            continue
         billing_months = {"month": 1, "quarter": 3, "year": 12}[period]
         monthly_equivalent = round(amount / billing_months, 2)
         price = {
@@ -2138,8 +2068,6 @@ def check_provider(
         return check_exa_discovery(provider, timeout)
     if provider["kind"] == "reddit_discovery":
         return check_reddit_discovery(provider, timeout)
-    if provider["kind"] == "manual":
-        return check_manual(provider)
     fetch_url = provider.get("fetch_url", provider["url"])
     try:
         cached = fetch_cache.get(fetch_url) if fetch_cache is not None else None
@@ -2372,8 +2300,44 @@ def monitorability(
                 "reason": "official public listing checks VPS ① monthly price and orderability signals",
             },
         ]
+        targets.extend(
+            {
+                "id": f"bytevirt-{key}-quarter",
+                "provider": "ByteVirt",
+                "region": "Tokyo, Japan",
+                "priority": "value",
+                "level": "stock",
+                "source": bytevirt_source.CATALOG_URL,
+                "reason": f"PID {key} ({name}), up to USD {ceiling}/quarter",
+            }
+            for key, (name, ceiling) in bytevirt_source.JP_PREMIUM_QUARTERLY.items()
+        )
         if bytevirt_only:
-            targets = [row for row in targets if row["provider"] == "ByteVirt"]
+            return [row for row in targets if row["provider"] == "ByteVirt"]
+        targets.extend(
+            {
+                "id": f"wepc-{slug}",
+                "provider": "WePC",
+                "region": region,
+                "priority": "value",
+                "level": "stock",
+                "source": wepc_source.STORE_URL,
+                "reason": f"{name}, up to AUD {wepc_source.PRICE_CEILING_AUD}/month",
+            }
+            for name, region, slug in wepc_source.PLANS.values()
+        )
+        targets.extend(
+            {
+                "id": f"zgocloud-tokyo-{key}",
+                "provider": "ZgoCloud",
+                "region": zgocloud_source.REGION,
+                "priority": "value",
+                "level": "stock",
+                "source": zgocloud_source.STORE_URL,
+                "reason": f"PID {key} ({name}), up to USD {ceiling}/quarter",
+            }
+            for key, (name, ceiling) in zgocloud_source.PLANS.items()
+        )
         return targets
 
     rows = []
@@ -2414,9 +2378,6 @@ def monitorability(
         elif kind == "dedione_html":
             level = "order_signal"
             reason = "official DediOne product card exposes the target price and order action, but not a numeric inventory count"
-        elif kind == "manual":
-            level = "manual_only"
-            reason = "official catalog requires an account login; specs and price are hand-verified, never fetched"
         elif provider.get("stock_signal") == "catalog":
             level = "catalog_only"
             reason = "public catalog is reachable, but checkout inventory is not exposed"
@@ -2732,7 +2693,8 @@ def reconcile_bytevirt_catalog(old: Dict[str, Any], results: List[Dict[str, Any]
     for key in previous_ids - current_ids:
         del baseline[key]
     for row in rows:
-        if row["status"] in observed and row["id"] not in baseline:
+        if (row["status"] in observed and row["id"] not in baseline
+                and not row["id"].endswith("-quarter")):
             baseline[row["id"]] = {"status": "absent"}
     return baseline
 
@@ -2744,6 +2706,9 @@ def _external_observation(
     error: str = "",
 ) -> Dict[str, Any]:
     """Normalize a standalone collector result into the persisted CLI schema."""
+    currency = "USD"
+    product_id = None
+    priority = "value"
     if source == "bytevirt":
         annual = key == "329-year"
         product_key = key.removesuffix("-year")
@@ -2754,6 +2719,7 @@ def _external_observation(
         plan_name = record.get("name") if isinstance(record.get("name"), str) else "ByteVirt PID %s" % key
         source_url = record.get("url") if isinstance(record.get("url"), str) else bytevirt_source.STORE_URL
         item_id = "bytevirt-%s" % key
+        product_id = key
         provider_name = "ByteVirt"
         priority = "cn2" if is_la else "value"
         network = "Los Angeles CN2 GIA; route performance unverified" if is_la else "Japan ISP; route performance unverified"
@@ -2762,13 +2728,38 @@ def _external_observation(
         if key == bytevirt_source.JP_PREPAID_KEY:
             expected_period = record.get("period", "quarter")
             ceiling = bytevirt_source.JP_TERM_LIMITS.get(expected_period, 0)
+        elif key in bytevirt_source.JP_PREMIUM_QUARTERLY:
+            plan_name, ceiling = bytevirt_source.JP_PREMIUM_QUARTERLY[key]
+            item_id = f"bytevirt-{key}-quarter"
+            region = "Tokyo, Japan"
+            network = "Tokyo China Optimized; route performance unverified"
+            expected_period = "quarter"
+    elif source == "wepc":
+        plan_name, region, slug = wepc_source.PLANS[key]
+        source_url = f"{wepc_source.STORE_URL}/{slug}"
+        item_id = f"wepc-{slug}"
+        provider_name = "WePC"
+        product_id = key.removeprefix("product")
+        network = "Australia residential VPS; provider claim"
+        ceiling = wepc_source.PRICE_CEILING_AUD
+        expected_period = "month"
+        currency = "AUD"
+    elif source == "zgocloud":
+        plan_name, ceiling = zgocloud_source.PLANS[key]
+        plan_name = f"Tokyo Intel VPS - {plan_name}"
+        source_url = zgocloud_source.STORE_URL
+        item_id = f"zgocloud-tokyo-{key}"
+        provider_name = "ZgoCloud"
+        product_id = key
+        region = zgocloud_source.REGION
+        network = "Tokyo China Optimised; route performance unverified"
+        expected_period = "quarter"
     else:
         plan_name = record.get("name") if isinstance(record.get("name"), str) else yinnet_source.PRODUCT_NAME
         source_url = record.get("url") if isinstance(record.get("url"), str) else yinnet_source.LISTING_URL
         item_id = key
         provider_name = "YINNET"
         region = yinnet_source.REGION
-        priority = "value"
         network = "Singapore VPS; route performance unverified"
         ceiling = bytevirt_source.PRICE_CEILING_USD
         expected_period = "month"
@@ -2804,7 +2795,7 @@ def _external_observation(
     if not valid_price:
         available = None
     period = record.get("period", expected_period)
-    if period != expected_period:
+    if period != expected_period or record.get("currency", currency) != currency:
         available = None
 
     eligible_price = valid_price and price_value is not None and price_value <= ceiling
@@ -2824,13 +2815,13 @@ def _external_observation(
         source == "bytevirt" or price_value is not None
     ):
         result["status"] = "ineligible"
-        result["reason"] = "offer is outside the configured USD price or billing-period target"
+        result["reason"] = f"offer is outside the configured {currency} price or billing-period target"
     elif available is False:
         result["status"] = "out_of_stock"
         result["reason"] = "official source reports the monitored offer unavailable"
     elif not eligible_price:
         result["status"] = "ineligible"
-        result["reason"] = "offer is above the configured USD price ceiling"
+        result["reason"] = f"offer is above the configured {currency} price ceiling"
     else:
         result["status"] = "available"
         result["reason"] = "official source reports an eligible offer in stock"
@@ -2839,13 +2830,13 @@ def _external_observation(
     result["plans"] = [
         {
             "plan": plan_name,
-            "product_id": key if source == "bytevirt" else None,
+            "product_id": product_id,
             "available": result["status"] == "available",
             "count": quantity,
             "price": (
                 {
                     "amount": price_value,
-                    "currency": "USD",
+                    "currency": currency,
                     "period": period,
                     "price_eligible": bool(eligible_price),
                 }
@@ -2860,7 +2851,7 @@ def _external_observation(
 
 
 def run_target_checks(bytevirt_only: bool = False, timeout: float = 20, run_timeout: float = 300) -> List[Dict[str, Any]]:
-    """Run the current ByteVirt and YINNET target collectors once each."""
+    """Run each selected target collector once within the shared request budget."""
     results: List[Dict[str, Any]] = []
     deadline = time.monotonic() + run_timeout if run_timeout > 0 else None
 
@@ -2879,12 +2870,13 @@ def run_target_checks(bytevirt_only: bool = False, timeout: float = 20, run_time
                 continue
             results.append(_external_observation("bytevirt", key, row))
     except Exception as exc:
-        reason = "ByteVirt source failed (%s): %s" % (type(exc).__name__, exc)
+        reason = "ByteVirt source failed (%s)" % type(exc).__name__
         for key, name, region in (
             ("325", "VPS-1024-KVM-ISP-JP", "Japan"),
             ("330", "VPS-1024-KVM-CN2 GIA LA", "Los Angeles, US"),
             ("329-year", "VPS-512-KVM-CN2 GIA LA annual", "Los Angeles, US"),
             (bytevirt_source.JP_PREPAID_KEY, "VPS-512-KVM-ISP-JP", "Japan"),
+            *((key, name, "Tokyo, Japan") for key, (name, _) in bytevirt_source.JP_PREMIUM_QUARTERLY.items()),
         ):
             results.append(
                 _external_observation(
@@ -2895,24 +2887,26 @@ def run_target_checks(bytevirt_only: bool = False, timeout: float = 20, run_time
                 )
             )
 
-    if not bytevirt_only:
+    if bytevirt_only:
+        return results
+
+    for source, collector, keys in (
+        ("yinnet", yinnet_source, (yinnet_source.SOURCE_KEY,)),
+        ("wepc", wepc_source, wepc_source.PLANS),
+        ("zgocloud", zgocloud_source, zgocloud_source.PLANS),
+    ):
         try:
-            yinnet_rows = yinnet_source.collect(timeout=request_timeout())
-            if not isinstance(yinnet_rows, dict):
-                raise ValueError("YINNET collector returned an invalid result")
-            for key, row in yinnet_rows.items():
-                if isinstance(key, str) and isinstance(row, dict):
-                    results.append(_external_observation("yinnet", key, row))
+            rows = collector.collect(timeout=request_timeout())
+            if not isinstance(rows, dict):
+                raise ValueError("collector returned an invalid result")
         except Exception as exc:
-            reason = "YINNET source failed (%s): %s" % (type(exc).__name__, exc)
-            results.append(
-                _external_observation(
-                    "yinnet",
-                    yinnet_source.SOURCE_KEY,
-                    {"name": yinnet_source.PRODUCT_NAME, "available": None},
-                    error=reason,
-                )
-            )
+            reason = f"{source} source failed ({type(exc).__name__})"
+            results.extend(_external_observation(source, key, {}, error=reason) for key in keys)
+            continue
+        for key in keys:
+            row = rows.get(key)
+            if isinstance(row, dict):
+                results.append(_external_observation(source, key, row))
     return results
 
 
@@ -2927,7 +2921,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--bytevirt-only",
         action="store_true",
-        help="only monitor the configured ByteVirt Japan and Los Angeles offers",
+        help="only monitor the configured ByteVirt offers",
     )
     parser.add_argument("--all", action="store_true", help="include non-focus sources")
     parser.add_argument("--no-social", action="store_true", help="skip X/Reddit lead checks")
