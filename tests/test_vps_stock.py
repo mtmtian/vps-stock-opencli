@@ -27,7 +27,6 @@ from vps_stock import (  # noqa: E402
     check_exa_discovery,
     check_frantech_html,
     check_html,
-    check_manual,
     check_novixlink_markdown,
     check_zorocloud_html,
     check_yt_net_markdown,
@@ -287,7 +286,11 @@ class VpsStockParsingTests(unittest.TestCase):
         ids = {item["id"] for item in json.loads(output.getvalue())["items"]}
         self.assertEqual(
             ids,
-            {"bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series", "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid"},
+            {
+                "bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series",
+                "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid",
+                "bytevirt-76-quarter", "bytevirt-84-quarter",
+            },
         )
 
     def test_default_state_path_uses_standalone_project_namespace(self):
@@ -313,7 +316,13 @@ class VpsStockParsingTests(unittest.TestCase):
                 "bytevirt-la-cn2-gia-series",
                 "bytevirt-la-329-annual",
                 "bytevirt-jp-324-prepaid",
+                "bytevirt-76-quarter",
+                "bytevirt-84-quarter",
                 yinnet_source.SOURCE_KEY,
+                "wepc-au-2230-tiktok-1",
+                "wepc-sydtk",
+                "zgocloud-tokyo-127",
+                "zgocloud-tokyo-128",
             },
         )
         self.assertIn("buyvm-lv", {item["id"] for item in monitorability(legacy=True)})
@@ -338,10 +347,8 @@ class VpsStockParsingTests(unittest.TestCase):
                 "period": "year",
             },
         }
-        with patch("vps_stock.bytevirt_source.collect", return_value=bytevirt_rows), patch(
-            "vps_stock.yinnet_source.collect", return_value={}
-        ):
-            results = vps_stock.run_target_checks()
+        with patch("vps_stock.bytevirt_source.collect", return_value=bytevirt_rows):
+            results = vps_stock.run_target_checks(bytevirt_only=True)
         mapped = {result["id"]: result for result in results}
         self.assertEqual(mapped["bytevirt-329"]["status"], "out_of_stock")
         self.assertEqual(mapped["bytevirt-329-year"]["status"], "out_of_stock")
@@ -379,6 +386,10 @@ class VpsStockParsingTests(unittest.TestCase):
                 "vps_stock.yinnet_source.collect",
                 return_value={yinnet_source.SOURCE_KEY: {"name": "VPS ①", "available": None}},
             ), patch("vps_stock.select_sources") as legacy_sources, patch(
+                "vps_stock.wepc_source.collect", return_value={}
+            ), patch(
+                "vps_stock.zgocloud_source.collect", return_value={}
+            ), patch(
                 "sys.stdout", output
             ):
                 self.assertEqual(main(["--state-file", str(state_file), "--full"]), 0)
@@ -450,10 +461,8 @@ class VpsStockParsingTests(unittest.TestCase):
                 "period": "year",
             },
         }
-        with patch("vps_stock.bytevirt_source.collect", return_value=bytevirt_rows), patch(
-            "vps_stock.yinnet_source.collect", return_value={}
-        ):
-            results = vps_stock.run_target_checks()
+        with patch("vps_stock.bytevirt_source.collect", return_value=bytevirt_rows):
+            results = vps_stock.run_target_checks(bytevirt_only=True)
         mapped = {item["id"]: item for item in results}
         self.assertEqual(
             {mapped[item]["status"] for item in ("bytevirt-325", "bytevirt-330", "bytevirt-329-year")},
@@ -486,6 +495,10 @@ class VpsStockParsingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch("vps_stock.bytevirt_source.collect", return_value=bytevirt_rows), patch(
                 "vps_stock.yinnet_source.collect", return_value={}
+            ), patch(
+                "vps_stock.wepc_source.collect", return_value={}
+            ), patch(
+                "vps_stock.zgocloud_source.collect", return_value={}
             ), patch("sys.stdout", output):
                 self.assertEqual(
                     main(["--state-file", str(Path(directory) / "state.json"), "--full"]),
@@ -974,49 +987,10 @@ Out of Stock
         self.assertEqual(result["status"], "out_of_stock")
         self.assertFalse(result["plans"][0]["available"])
 
-    def _manual_provider(self, verified_on: str) -> dict:
-        return {
-            "id": "lightlayer-lax-vp01-a-annual",
-            "provider": "LightLayer",
-            "region": "Los Angeles, US",
-            "kind": "manual",
-            "url": "https://account.lightlayer.net/index.php?/cart/1-core-1g-ram-annual/",
-            "plan_name": "LA-VP01-A",
-            "specs": "1 vCPU / 1GB RAM / 50GB NVMe / 20Mbps / unmetered / 1 native IPv4",
-            "target_price": 24.99,
-            "target_period": "year",
-            "verified_on": verified_on,
-            "priority": "value",
-            "network": "Premium: CN2 for China Telecom; CMIN2 for China Unicom and China Mobile",
-        }
-
-    def test_manual_source_reports_hand_verified_snapshot(self):
-        provider = self._manual_provider((date.today() - timedelta(days=3)).isoformat())
-        result = check_manual(provider)
-        self.assertEqual(result["status"], "manual")
-        self.assertEqual(result["confidence"], "none")
-        self.assertEqual(result["age_days"], 3)
-        self.assertEqual(result["plans"][0]["price"]["amount"], 24.99)
-        self.assertEqual(result["plans"][0]["price"]["monthly_equivalent"], 2.08)
-        self.assertIsNone(result["plans"][0]["available"])
-
-    def test_manual_source_turns_unknown_once_the_snapshot_is_stale(self):
-        provider = self._manual_provider((date.today() - timedelta(days=31)).isoformat())
-        result = check_manual(provider)
-        self.assertEqual(result["status"], "unknown")
-        self.assertIn("re-check", result["reason"])
-
-    def test_manual_status_never_fires_an_availability_transition(self):
-        provider = self._manual_provider(date.today().isoformat())
-        result = check_manual(provider)
-        self.assertEqual(find_transitions([result], {}), [])
-
-    def test_lightlayer_manual_sources_are_registered_below_dedione(self):
-        sources = {item["id"]: item for item in select_providers()}
-        for source_id in ("lightlayer-lax-vp01-a-annual", "lightlayer-lax-vp04-l-a-annual"):
-            self.assertEqual(sources[source_id]["kind"], "manual")
-            self.assertEqual(sources[source_id]["priority"], "value")
-        self.assertEqual(sources["dedione-lax-cmin2-1c1g10g-annual"]["priority"], "cn2")
+    def test_expired_manual_lightlayer_snapshots_are_absent_from_legacy_sources(self):
+        rows = monitorability(legacy=True, all_providers=True)
+        self.assertNotIn("LightLayer", {row["provider"] for row in rows})
+        self.assertIn("DediOne", {row["provider"] for row in rows})
 
     def test_novixlink_sources_are_separate_cn2_stock_sources(self):
         sources = {item["id"]: item for item in select_providers()}

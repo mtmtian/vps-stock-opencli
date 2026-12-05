@@ -1,4 +1,4 @@
-"""Collect eligible ByteVirt Japan ISP and Los Angeles CN2 GIA offers."""
+"""Collect eligible ByteVirt Japan and Los Angeles offers."""
 
 from __future__ import annotations
 
@@ -17,6 +17,10 @@ LA_ANNUAL_CEILING_USD = 66
 JP_PREPAID_PID = 324
 JP_PREPAID_KEY = f"{JP_PREPAID_PID}-prepaid"
 JP_TERM_LIMITS = {"quarter": 25, "half-year": 40, "year": 69}
+JP_PREMIUM_QUARTERLY = {
+    "76": ("VPS-1024-KVM-Premium-JP", 15),
+    "84": ("VPS-2048-KVM-Premium-JP", 25),
+}
 CYCLE_PERIODS = {"monthly": "month", "quarterly": "quarter", "semiannually": "half-year", "annually": "year"}
 REQUEST_TIMEOUT_SECONDS = 20
 FIXED_PRODUCT_IDS = frozenset({325, 330})
@@ -243,4 +247,12 @@ def collect(timeout: float = REQUEST_TIMEOUT_SECONDS) -> dict[str, dict[str, Any
         else:
             selected["available"] = None if uncertain else False
     results[JP_PREPAID_KEY] = selected
+    for key, (name, limit) in JP_PREMIUM_QUARTERLY.items():
+        target = dict(
+            expected_by_id[325], product_id=int(key), plan_name=name,
+            target_line="China Optimized", target_tier="china", target_subtier="",
+            billing_cycle="quarterly", term_price_ceiling=limit,
+        )
+        record = _record_for_product({}, target, True, parser, text)
+        results[key] = dict(record, period="quarter")
     return results

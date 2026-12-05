@@ -2,7 +2,9 @@
 
 Standalone, read-only VPS inventory monitoring. The default checks ByteVirt's
 Japan ISP and Los Angeles CN2 GIA product families, ByteVirt PID 329's annual
-offer, the Japan 512 MB ISP prepaid offer (PID 324), and YINNET Singapore VPS ①. The executable lives at
+offer, the Japan 512 MB ISP prepaid offer (PID 324), ByteVirt Tokyo Premium,
+YINNET Singapore VPS ①, WePC Australia residential VPS, and ZgoCloud Tokyo
+Intel VPS. The executable lives at
 `tools/vps_stock.py`; it never logs in, adds a product to a cart, submits an
 order, or changes a server.
 
@@ -25,7 +27,7 @@ pending record and deterministic idempotency key until delivery. Each source
 establishes its own baseline: a source whose first attempt fails is stored as
 `unobserved`, and its first later success does not produce a false restock
 notification. After a valid ByteVirt catalog baseline, a newly listed eligible
-SKU already in stock also triggers a notification. Failed attempts on previously valid sources are attached as
+SKU discovered in either dynamic family also triggers a notification. Failed attempts on previously valid sources are attached as
 `last_attempt` while the last valid status remains available for comparison.
 
 ## State ownership
@@ -45,15 +47,24 @@ Eligible monthly offers must be USD $15 or less. PID 329's annual offer is
 tracked separately with a $66 ceiling. Japan ISP PID 324
 has one shared restock alert for its prepaid terms, prioritizing the shortest
 qualifying term: $25 per quarter, $40 per half-year, or $69 per year.
+Tokyo Premium uses quarterly USD totals: $15 for PID 76 (1 GB) and $25 for
+PID 84 (2 GB).
 Other over-budget and non-monthly offers use
 the persisted `ineligible` state, so they do not degrade a normal run and a
 later return to budget can still produce a restock transition. Malformed
 catalog data remains `unknown` and preserves the last valid status. Use
-`--bytevirt-only` to check these ByteVirt targets without requesting YINNET.
+`--bytevirt-only` to check only the ByteVirt targets.
 
 YINNET is read from its public Singapore VPS listing and tracks VPS ① only.
 The parser requires an exact product link, monthly USD price, and a consistent
 stock signal. Route performance is not inferred from the listing.
+
+WePC's Melbourne and Sydney residential plans use an AUD 30 monthly ceiling.
+The reader requests the public catalogue HTML through Jina Reader, checks the
+exact product and orderability signal, and only reports a numeric quantity when
+the catalogue publishes it. ZgoCloud's Tokyo Intel Starter (PID 127) and
+Standard (PID 128) use respective ceilings of USD 20 and USD 38 per quarter.
+Run `python3 tools/vps_stock.py --monitorability` to list the active targets.
 
 ## Legacy source set
 
@@ -116,26 +127,11 @@ the enabled/disabled order action at medium confidence. Its CNY price is
 tracked as a user-requested source and is not treated as within the monitor's
 default USD value filter.
 
-LightLayer keeps its whole catalog behind an account login, so its two Los
-Angeles annual plans use the `manual` source kind: the monitor never fetches
-them and reports the specs and price verified by hand, plus how old that
-snapshot is. Past `stale_after_days` (30 by default) the source turns
-`unknown`, surfacing as an exception that prompts a re-check.
-
-- `lightlayer-lax-vp01-a-annual` — `LA-VP01-A`, `$24.99/year`, Premium line,
-  20Mbps unmetered, 50GB NVMe, native IPv4
-- `lightlayer-lax-vp04-l-a-annual` — `LA-VP04-L-A`, `$49.99/year`, Premium
-  line, 1Gbps at 1TB/month, 50GB NVMe, native IPv4
-
-Premium means CN2 for China Telecom and CMIN2 for China Unicom and Mobile.
-Both promo plans are non-upgradeable and non-refundable. Re-verify at the URL
-recorded on each source and bump `verified_on` when the snapshot changes.
-
 Validation for monitor changes:
 
 ```bash
-python3 -m py_compile tools/vps_stock.py
-python3 -m unittest tests.test_vps_stock
+python3 -m compileall -q tools
+python3 -m unittest discover -s tests
 ```
 
 This repository was extracted from
