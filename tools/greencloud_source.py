@@ -11,8 +11,6 @@ from urllib.request import Request, urlopen
 STORE_URL = "https://greencloudvps.com/billing/index.php/store/premium-kvm-sale"
 PRODUCTS = {
     "1499": "EPYCJP-1",
-    "1497": "EPYCJP-2",
-    "1501": "EPYCJP-3",
 }
 PRICE_CEILING_USD_YEAR = 80.0
 MAX_RESPONSE_BYTES = 2_000_000
@@ -37,7 +35,7 @@ def _empty(name: str) -> dict[str, Any]:
 
 
 def parse_listing(html: str) -> dict[str, dict[str, Any]]:
-    """Parse only the three IIJ product cards by their official product IDs."""
+    """Parse only the configured IIJ product by its official product ID."""
     results = {key: _empty(name) for key, name in PRODUCTS.items()}
     cards = {match.group("id"): match.group("body") for match in _CARD_RE.finditer(html)}
     for product_id, name in PRODUCTS.items():
