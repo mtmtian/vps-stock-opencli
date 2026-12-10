@@ -315,6 +315,7 @@ class VpsStockParsingTests(unittest.TestCase):
                 "bytevirt-jp-isp-series",
                 "greencloud-tokyo-iij-epycjp-1",
                 "greencloud-tokyo-iij-epycjp-2",
+                "greencloud-tokyo-premium-mini",
                 "bytevirt-la-cn2-gia-series",
                 "bytevirt-la-329-annual",
                 "bytevirt-jp-324-prepaid",
@@ -388,7 +389,7 @@ class VpsStockParsingTests(unittest.TestCase):
         self.assertEqual(mapped["greencloud-tokyo-iij-epycjp-1"]["plans"][0]["price"]["period"], "year")
         self.assertEqual(
             {row["id"] for row in monitorability()},
-            {"bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series", "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid", "bytevirt-76-quarter", "bytevirt-84-quarter", yinnet_source.SOURCE_KEY, "wepc-au-2230-tiktok-1", "wepc-sydtk", "zgocloud-tokyo-127", "zgocloud-tokyo-128", "greencloud-tokyo-iij-epycjp-1", "greencloud-tokyo-iij-epycjp-2"},
+            {"bytevirt-jp-isp-series", "bytevirt-la-cn2-gia-series", "bytevirt-la-329-annual", "bytevirt-jp-324-prepaid", "bytevirt-76-quarter", "bytevirt-84-quarter", yinnet_source.SOURCE_KEY, "wepc-au-2230-tiktok-1", "wepc-sydtk", "zgocloud-tokyo-127", "zgocloud-tokyo-128", "greencloud-tokyo-iij-epycjp-1", "greencloud-tokyo-iij-epycjp-2", "greencloud-tokyo-premium-mini"},
         )
         self.assertFalse(any("greencloud-tokyo-iij" in row["id"] for row in monitorability(legacy=True)))
 
@@ -782,6 +783,16 @@ Out of Stock
 
         updated_price_html = cards[0].replace("$25.00", "$24.00")
         self.assertEqual(vps_stock.greencloud_source.parse_listing(updated_price_html)["1499"]["price"], 24.0)
+
+    def test_greencloud_mini_requires_exact_monthly_tokyo_card(self):
+        source = vps_stock.greencloud_source
+        card = ('<div class="product clearfix" id="product123">'
+                '<span id="product123-name">CN Premium Optimized Plan Mini (Tokyo)</span>'
+                '0 Available CMIN2 $25.00 USD Monthly</div>')
+        self.assertEqual(source.parse_mini(card)["quantity"], 0)
+        self.assertTrue(source.parse_mini(card.replace("0 Available", "2 Available"))["available"])
+        for invalid in (card + card, card.replace("Tokyo", "Singapore"), card.replace("Monthly", "Annually")):
+            self.assertIsNone(source.parse_mini(invalid)["available"])
 
     def test_greencloud_bytevirt_only_returns_before_greencloud_fetch(self):
         with (
