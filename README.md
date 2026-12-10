@@ -4,7 +4,7 @@ Standalone, read-only VPS inventory monitoring. The default checks ByteVirt's
 Japan ISP and Los Angeles CN2 GIA product families, ByteVirt PID 329's annual
 offer, the Japan 512 MB ISP prepaid offer (PID 324), ByteVirt Tokyo Premium,
 YINNET Singapore VPS ①, WePC Australia residential VPS, and ZgoCloud Tokyo
-Intel VPS, and GreenCloud Tokyo IIJ EPYCJP-1 and EPYCJP-2. The executable lives at
+Intel VPS, and GreenCloud Tokyo IIJ EPYCJP-1 and EPYCJP-2, and GreenCloud Tokyo CN Premium Mini (up to USD $30/month). The executable lives at
 `tools/vps_stock.py`; it never logs in, adds a product to a cart, submits an
 order, or changes a server.
 

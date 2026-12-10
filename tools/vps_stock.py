@@ -2266,6 +2266,12 @@ def monitorability(
             }
             for product_id, key in greencloud_source.PRODUCTS.items()
         ]
+        targets.append({
+            "id": "greencloud-tokyo-premium-mini", "provider": "GreenCloud",
+            "region": "Tokyo, JP", "priority": "value", "level": "stock",
+            "source": greencloud_source.MINI_STORE,
+            "reason": f"Tokyo CN Premium Mini, up to USD ${greencloud_source.MINI_LIMIT}/month",
+        })
         targets.extend([
             {
                 "id": "bytevirt-jp-isp-series",
@@ -2767,6 +2773,16 @@ def _external_observation(
         region = zgocloud_source.REGION
         network = "Tokyo China Optimised; route performance unverified"
         expected_period = "quarter"
+    elif source == "greencloud" and key == greencloud_source.MINI_KEY:
+        plan_name = greencloud_source.MINI_NAME
+        ceiling = greencloud_source.MINI_LIMIT
+        source_url = greencloud_source.MINI_STORE
+        item_id = "greencloud-tokyo-premium-mini"
+        provider_name = "GreenCloud"
+        product_id = key
+        region = "Tokyo, JP"
+        network = "Tokyo CN Premium; provider lists CMIN2"
+        expected_period = "month"
     elif source == "greencloud":
         plan_name = greencloud_source.PRODUCTS[key]
         ceiling = greencloud_source.PRICE_CEILING_USD_YEAR
@@ -2921,7 +2937,7 @@ def run_target_checks(bytevirt_only: bool = False, timeout: float = 20, run_time
         reason = "GreenCloud source failed (%s)" % type(exc).__name__
         results.extend(
             _external_observation("greencloud", key, {}, error=reason)
-            for key in greencloud_source.PRODUCTS
+            for key in (*greencloud_source.PRODUCTS, greencloud_source.MINI_KEY)
         )
     else:
         for key, row in greencloud_rows.items():
